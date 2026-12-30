@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>OpsRelay — Voice-First SRE Incident War-Room</title>
+<style>
+  :root {
+    --bg: #020617; --panel: #0f172a; --border: #1e293b;
+    --blue: #38bdf8; --green: #34d399; --amber: #fbbf24; --red: #f87171;
+    --text: #e2e8f0; --muted: #94a3b8;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--bg); color: var(--text); }
+  .wrap { max-width: 1260px; margin: 0 auto; padding: 20px; }
+  header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; border-bottom: 1px solid var(--border); padding-bottom: 14px; margin-bottom: 16px; }
+  h1 { margin: 0; font-size: 21px; color: var(--blue); letter-spacing: 1px; }
+  .sub { font-size: 12px; color: var(--muted); }
+  .badge { padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 700; border: 1px solid var(--border); background: #0b1222; }
+  .badge.FIRING { border-color: var(--red); color: var(--red); }
+  .badge.MITIGATED { border-color: var(--amber); color: var(--amber); }
+  .badge.RESOLVED { border-color: var(--green); color: var(--green); }
+  .grid { display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 16px; }
+  @media (max-width: 920px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 15px; margin-bottom: 15px; }
+  .card h2 { margin: 0 0 10px; font-size: 12px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--blue); }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; margin-bottom: 12px; }
+  .kpi { background: #060d1f; border: 1px solid var(--border); border-radius: 8px; padding: 9px; }
+  .kpi .k { font-size: 10px; color: var(--muted); }
+  .kpi .v { font-size: 18px; font-weight: 700; margin-top: 3px; }
+  .gate { display: none; background: #451a03; border: 2px solid var(--amber); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+  .gate.active { display: block; }
+  .gate strong { color: var(--amber); font-size: 14px; }
+  .pin-pill { display: inline-block; background: #020617; border: 1px solid var(--amber); color: #fde68a; padding: 3px 10px; border-radius: 6px; font-size: 18px; letter-spacing: 4px; margin-left: 8px; }
+  pre.codebox { background: #040814; border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-size: 11.5px; overflow-x: auto; color: #cbd5e1; margin: 8px 0 0; white-space: pre-wrap; }
+  .transcript { height: 260px; overflow-y: auto; background: #040814; border: 1px solid var(--border); border-radius: 8px; padding: 11px; font-size: 12.5px; line-height: 1.5; }
+  .msg { margin-bottom: 9px; }
+  .msg.sre b { color: var(--blue); }
+  .msg.operator b { color: var(--green); }
+  .msg.dtmf b { color: var(--amber); }
+  .msg.system b { color: var(--red); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 9px; }
+  select, input[type=text] { flex: 1; min-width: 150px; background: #060d1f; border: 1px solid var(--border); color: var(--text); padding: 8px 10px; border-radius: 8px; font-family: inherit; }
+  button { background: #1e293b; color: var(--text); border: 1px solid #334155; padding: 8px 12px; border-radius: 8px; cursor: pointer; font-family: inherit; font-weight: 600; }
+  button:hover { border-color: var(--blue); }
+  button.primary { background: #0284c7; border-color: #38bdf8; color: #f8fafc; }
+  button.danger { background: #7f1d1d; border-color: #f87171; color: #fecaca; }
+  .keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; max-width: 230px; margin: 8px auto 0; }
+  .key { padding: 10px 0; text-align: center; font-size: 15px; background: #060d1f; border: 1px solid #334155; border-radius: 8px; cursor: pointer; }
+  .key:hover { border-color: var(--amber); background: #1e293b; }
+  .key small { display: block; font-size: 9px; color: var(--muted); }
+  .hint { font-size: 11px; color: var(--muted); margin-top: 7px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>OPSRELAY // VOICE-FIRST SRE INCIDENT COMMANDER</h1>
+      <div class="sub">Twilio ConversationRelay &middot; Real-Time Barge-In Tool Calling &middot; DTMF-PIN Production Safety Gate</div>
+    </div>
+    <div>
+      <span id="incBadge" class="badge FIRING">INC-4092 · FIRING</span>
+      <span id="verBadge" class="badge">v4.12.3</span>
+    </div>
+  </header>
+
+  <div id="gateBanner" class="gate">
+    <strong>PRODUCTION SAFETY GATE ARMED</strong>
+    <span id="gatePin" class="pin-pill">----</span>
+    <div id="gateDetail" class="hint" style="color:#fef3c7;margin-top:6px"></div>
+  </div>
+
+  <div class="grid">
+    <div>
+      <div class="card">
+        <h2>Live Prometheus Telemetry &amp; HTTP 5xx Sparkline</h2>
+        <div class="kpis">
+          <div class="kpi"><div class="k">HTTP 5xx Rate</div><div id="k5xx" class="v" style="color:var(--red)">18.4%</div></div>
+          <div class="kpi"><div class="k">p99 Latency</div><div id="kP99" class="v" style="color:var(--amber)">4820ms</div></div>
+          <div class="kpi"><div class="k">Postgres Pool</div><div id="kDb" class="v">500/500</div></div>
+          <div class="kpi"><div class="k">Healthy Pods</div><div id="kPods" class="v">9/16</div></div>
+        </div>
+        <svg id="spark" viewBox="0 0 600 84" width="100%" height="84" style="background:#040814;border:1px solid #1e293b;border-radius:8px"></svg>
+        <pre id="diffBox" class="codebox">Root-cause deploy diff &amp; error logs appear here when queried by voice or keypad (press 1 / 2)...</pre>
+      </div>
+
+      <div class="card">
+        <h2>Live P1 Bridge Call Transcript (Twilio ConversationRelay Wire Protocol)</h2>
+        <div id="transcript" class="transcript">
+          <div class="msg system"><b>[BRIDGE]</b> Select a P1 incident and click <strong>Answer P1 Bridge</strong> to simulate the exact Twilio ConversationRelay call flow (or trigger a real outbound page on the right).</div>
+        </div>
+        <div class="row">
+          <input id="promptInput" type="text" placeholder="Ask OpsRelay: 'Inspect deploy diff', 'Tail logs', 'Apply canary mitigation', 'Stage rollback'..."/>
+          <button id="sendBtn" class="primary">Speak / Send</button>
+          <button id="micBtn">Mic</button>
+          <button id="bargeBtn" class="danger">Barge-In Interrupt</button>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h2>Incident Selector &amp; Bridge Controls</h2>
+        <div class="row">
+          <select id="incidentSelect">
+            <option value="INC-4092">INC-4092 · checkout-api 5xx Pool Exhaustion</option>
+            <option value="INC-4105">INC-4105 · payment-worker OOMKill &amp; Queue Storm</option>
+            <option value="INC-4118">INC-4118 · edge-gateway EU TLS Expiry 502</option>
+          </select>
+        </div>
+        <div class="row">
+          <button id="connectBtn" class="primary">Answer P1 Bridge</button>
+          <button id="hangupBtn">Close Bridge</button>
+        </div>
+
+        <h2 style="margin-top:16px">Phone DTMF Keypad (2FA Rollback PIN &amp; Shortcuts)</h2>
+        <div class="keypad" id="keypad">
+          <div class="key" data-d="1">1<small>DIFF</small></div>
+          <div class="key" data-d="2">2<small>LOGS</small></div>
+          <div class="key" data-d="3">3<small>CANARY</small></div>
+          <div class="key" data-d="4">4</div>
+          <div class="key" data-d="5">5</div>
+          <div class="key" data-d="6">6</div>
+          <div class="key" data-d="7">7</div>
+          <div class="key" data-d="8">8</div>
+          <div class="key" data-d="9">9<small>ROLLBACK</small></div>
+          <div class="key" data-d="*">*<small>ABORT</small></div>
+          <div class="key" data-d="0">0<small>METRICS</small></div>
+          <div class="key" data-d="#">#<small>ENTER</small></div>
+        </div>
+        <div class="hint" style="text-align:center">When Safety Gate is armed, voice alone cannot bypass it—punch the 4-digit PIN on the keypad above!</div>
+      </div>
+
+      <div class="card">
+        <h2>Trigger Real Outbound P1 Page (Twilio REST)</h2>
+        <div class="row">
+          <input id="pagePhone" type="text" placeholder="+1XXXXXXXXXX (E.164)"/>
+          <button id="pageBtn">Page My Phone</button>
+        </div>
+        <div id="pageStatus" class="hint">Set TWILIO_* env vars to ring any phone live via ConversationRelay.</div>
+      </div>
+
+      <div class="card">
+        <h2>Auto-Generated Incident Post-Mortem</h2>
+        <pre id="pmBox" class="codebox">Generated automatically upon DTMF-verified resolution or bridge close.</pre>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const wsProto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+const wrWs = new WebSocket(wsProto + location.host + '/ws/warroom');
+let relayWs = null;
+let sreBuf = '';
+let lastSpoken = '';
+
+function addMsg(role, text) {
+  const box = document.getElementById('transcript');
+  const d = document.createElement('div');
+  d.className = 'msg ' + role;
+  const tag = role === 'sre' ? 'OPSRELAY' : (role === 'operator' ? 'ON-CALL' : role.toUpperCase());
+  d.innerHTML = `<b>[${tag}]</b> ${text.replace(/</g, '&lt;')}`;
+  box.appendChild(d);
+  box.scrollTop = box.scrollHeight;
+}
+
+function speak(text) {
+  if (!('speechSynthesis' in window) || !text) return;
+  try {
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.rate = 1.05;
+    window.speechSynthesis.speak(u);
+    lastSpoken = text;
+  } catch (e) {}
+}
+
+function drawSpark(vals) {
+  const svg = document.getElementById('spark');
+  if (!vals || vals.length < 2) return;
+  const maxV = Math.max(20, ...vals);
+  const pts = vals.map((v, i) => {
+    const x = 14 + (572 * i) / (vals.length - 1);
+    const y = 72 - (58 * v) / maxV;
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(' ');
+  const col = vals[vals.length - 1] < 1 ? '#34d399' : (vals[vals.length - 1] < 5 ? '#fbbf24' : '#f87171');
+  svg.innerHTML = `<polyline fill="none" stroke="${col}" stroke-width="3" points="${pts}"/>`;
+}
+
+function renderWarRoom(data) {
+  const t = data.telemetry;
+  if (!t) return;
+  const b = document.getElementById('incBadge');
+  b.textContent = `${t.incident_id} · ${t.status}`;
+  b.className = 'badge ' + t.status;
+  document.getElementById('verBadge').textContent = `${t.service} · ${t.current_version}`;
+  document.getElementById('k5xx').textContent = `${t.error_rate_pct}%`;
+  document.getElementById('k5xx').style.color = t.error_rate_pct < 1 ? 'var(--green)' : (t.error_rate_pct < 5 ? 'var(--amber)' : 'var(--red)');
+  document.getElementById('kP99').textContent = `${t.p99_latency_ms}ms`;
+  document.getElementById('kDb').textContent = t.db_connections;
+  document.getElementById('kPods').textContent = t.pods;
+  drawSpark(t.sparkline_5xx);
+
+  const gate = document.getElementById('gateBanner');
+  if (t.pending_gate) {
+    gate.classList.add('active');
+    document.getElementById('gatePin').textContent = t.pending_gate.required_pin;
+    document.getElementById('gateDetail').textContent = `${t.pending_gate.impact_summary} | Punch PIN on keypad (${t.pending_gate.attempts_remaining} attempts left)`;
+  } else {
+    gate.classList.remove('active');
+  }
+
+  let diag = [];
+  if (data.deploy_diff) diag.push('=== DEPLOY DIFF ===\n' + data.deploy_diff);
+  if (data.error_logs && data.error_logs.length) diag.push('=== ERROR LOGS ===\n' + data.error_logs.join('\n'));
+  if (diag.length) document.getElementById('diffBox').textContent = diag.join('\n\n');
+  if (data.postmortem) document.getElementById('pmBox').textContent = data.postmortem;
+}
+
+wrWs.onmessage = (ev) => renderWarRoom(JSON.parse(ev.data));
+
+document.getElementById('connectBtn').onclick = () => {
+  if (relayWs && relayWs.readyState === WebSocket.OPEN) relayWs.close();
+  const incId = document.getElementById('incidentSelect').value;
+  relayWs = new WebSocket(wsProto + location.host + '/ws/twilio?incident_id=' + encodeURIComponent(incId));
+  relayWs.onopen = () => {
+    addMsg('system', `Connected P1 Bridge for ${incId} over /ws/twilio (ConversationRelay protocol)`);
+    relayWs.send(JSON.stringify({
+      type: 'setup',
+      callSid: 'WEB_SRE_' + Date.now(),
+      from: '+15550100',
+      customParameters: { incidentId: incId, sendGreetingOverWs: true }
+    }));
+  };
+  relayWs.onmessage = (ev) => {
+    const msg = JSON.parse(ev.data);
+    if (msg.type === 'text') {
+      sreBuf += msg.token || '';
+      if (msg.last) {
+        addMsg('sre', sreBuf.trim());
+        speak(sreBuf.trim());
+        sreBuf = '';
+      }
+    }
+  };
+  relayWs.onclose = () => addMsg('system', 'Bridge closed. Post-mortem archived in SQLite audit store.');
+};
+
+document.getElementById('hangupBtn').onclick = () => {
+  if (window.speechSynthesis) window.speechSynthesis.cancel();
+  if (relayWs) relayWs.close();
+};
+
+function sendPrompt() {
+  const inp = document.getElementById('promptInput');
+  const txt = inp.value.trim();
+  if (!txt || !relayWs || relayWs.readyState !== WebSocket.OPEN) return;
+  addMsg('operator', txt);
+  relayWs.send(JSON.stringify({ type: 'prompt', voicePrompt: txt }));
+  inp.value = '';
+}
+document.getElementById('sendBtn').onclick = sendPrompt;
+document.getElementById('promptInput').onkeydown = (e) => { if (e.key === 'Enter') sendPrompt(); };
+
+document.getElementById('bargeBtn').onclick = () => {
+  if (window.speechSynthesis) window.speechSynthesis.cancel();
+  if (!relayWs || relayWs.readyState !== WebSocket.OPEN) return;
+  relayWs.send(JSON.stringify({ type: 'interrupt', utteranceUntilInterrupt: (lastSpoken || 'OpsRelay P1 Alert').slice(0, 50) }));
+};
+
+document.getElementById('keypad').onclick = (e) => {
+  const key = e.target.closest('.key');
+  if (!key || !relayWs || relayWs.readyState !== WebSocket.OPEN) return;
+  const d = key.dataset.d;
+  addMsg('dtmf', `Pressed [${d}]`);
+  relayWs.send(JSON.stringify({ type: 'dtmf', digit: d }));
+};
+
+document.getElementById('micBtn').onclick = () => {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { addMsg('system', 'Browser SpeechRecognition unavailable; type in the box above.'); return; }
+  const rec = new SR();
+  rec.lang = 'en-US';
+  rec.onresult = (ev) => { document.getElementById('promptInput').value = ev.results[0][0].transcript; sendPrompt(); };
+  rec.start();
+};
+
+document.getElementById('pageBtn').onclick = async () => {
+  const phone = document.getElementById('pagePhone').value.trim();
+  const incId = document.getElementById('incidentSelect').value;
+  if (!phone) return;
+  const r = await fetch(`/api/incidents/${encodeURIComponent(incId)}/page`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ to_number: phone })
+  });
+  document.getElementById('pageStatus').textContent = JSON.stringify(await r.json());
+};
+</script>
+</body>
+</html>

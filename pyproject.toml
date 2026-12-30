@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "opsrelay-voice-sre"
+version = "0.1.0"
+description = "OpsRelay: Voice-First SRE Incident Commander Hotline powered by Twilio ConversationRelay, Real-Time Barge-In Tool Calling, DTMF-PIN Rollback Safety Gates, and Live War-Room Telemetry"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+dependencies = [
+    "fastapi>=0.100.0",
+    "uvicorn[standard]>=0.23.0",
+    "websockets>=11.0",
+    "httpx>=0.24.0",
+    "python-multipart>=0.0.9",
+]
+
+[tool.setuptools.packages.find]
+include = ["opsrelay*"]
